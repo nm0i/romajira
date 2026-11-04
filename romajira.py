@@ -39,8 +39,10 @@ MIN_LEVEL = 0  # lowest selectable level; 0 selects the adaptive ladder
 MAX_LEVEL = 7  # highest difficulty: all base kana plus contracted sounds
 START_LEVEL = 0  # difficulty at launch; 0 = adaptive ladder
 LADDER_START = 3  # number of kana the adaptive ladder starts with
-LADDER_ADD = 7  # first-try streak that adds the next kana
-LADDER_DROP = 5  # miss streak that removes a kana
+LADDER_STREAK_ADD = 10  # first-try streak that adds more kana
+LADDER_STEP = 2  # number of kana added per ladder step
+LADDER_STREAK_DROP = 3  # miss streak that removes kana
+LADDER_DROP_STEP = 1  # number of kana removed per ladder drop
 LADDER_MIN = 3  # smallest size the adaptive ladder may shrink to
 QUIT_KEYS = (3, 27)  # ctrl+c and esc
 TABLE_KEYS = (6, 10)  # ctrl+f and ctrl+j
@@ -563,27 +565,38 @@ class Quiz:
         """Fold one answered card into the ladder; announce add or removal."""
         if first_try:
             self.streak += 1
-            if self.streak < LADDER_ADD:
+            if self.streak < LADDER_STREAK_ADD:
                 return None
             self.streak = 0
-            if len(self.active) == len(LADDER_ORDER):
+            inactive = [k for k in LADDER_ORDER if k not in self.active]
+            if not inactive:
                 return None
-            added = next(k for k in LADDER_ORDER if k not in self.active)
-            self.active.append(added)
-            return "+ %s added" % kana(added, self.script)
+            added = inactive[:LADDER_STEP]
+            self.active.extend(added)
+            return "+ " + " ".join(kana(k, self.script) for k in added)
         self.failed_key = self.key
         self.streak = min(self.streak, 0) - 1
-        if self.streak > -LADDER_DROP or len(self.active) <= LADDER_MIN:
+        if self.streak > -LADDER_STREAK_DROP or len(self.active) <= LADDER_MIN:
             return None
         self.streak = 0
-        drop = (
-            self.failed_key
-            if self.failed_key in self.active
-            else self.active[-1]
-        )
-        self.active.remove(drop)
+        removed = []
+        while (
+            len(removed) < LADDER_DROP_STEP
+            and len(self.active) > LADDER_MIN
+        ):
+            drop = (
+                self.failed_key
+                if self.failed_key in self.active
+                else self.active[-1]
+            )
+            if drop is None:
+                break
+            self.active.remove(drop)
+            removed.append(drop)
+        if not removed:
+            return None
         self.reset_card()
-        return "- %s removed" % kana(drop, self.script)
+        return "- " + " ".join(kana(k, self.script) for k in removed)
 
     def submit(self):
         if not self.user_input.strip():
