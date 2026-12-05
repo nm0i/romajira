@@ -21,15 +21,15 @@ Reading kana has to become automatic, and that only happens through fast, repeat
 
 ## Difficulty
 
-Default difficulty is an adaptive ladder difficulty that gradually adds kana.
+Every difficulty level is an adaptive starting point: selecting a level seeds the drill with that level's kana, then the ladder grows or shrinks from there based on your answers. A first-try streak adds more kana; a miss streak removes some.
 
-Press `-` to make it easier and `+` (or `=`) to make it harder —.
+Press `-` to drop to a lower starting point and `+` (or `=`) to raise it.
 
-Difficulty 1 covers only very common kana (12 symbols).
+Level 1 starts with only very common kana (12 symbols).
 
-Difficulty 6 covers all base kana (71 symbols).
+Level 6 starts with all base kana (71 symbols).
 
-Difficulty 7 adds the contracted sounds — きゃ, しゅ, ちょ, りょ, … — for 104 glyphs in all; their alternative spellings (`sha`/`sya`, `ju`/`zyu`, …) follow the same lenient checking.
+Level 7 starts with all base kana plus the contracted sounds — きゃ, しゅ, ちょ, りょ, … — for 104 glyphs in all; their alternative spellings (`sha`/`sya`, `ju`/`zyu`, …) follow the same lenient checking.
 
 ## Notes on transliteration
 

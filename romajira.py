@@ -35,10 +35,9 @@ FIELD = 16  # max length of the typed romaji input
 HELP = "tab:script | difficulty:-/+ | ctrl+f/j:table | enter | esc"
 MIN_W = len(HELP) + 1  # minimum terminal width: must fit the help line
 MIN_H = 11  # minimum terminal height for the card UI
-MIN_LEVEL = 0  # lowest selectable level; 0 selects the adaptive ladder
-MAX_LEVEL = 7  # highest difficulty: all base kana plus contracted sounds
-START_LEVEL = 0  # difficulty at launch; 0 = adaptive ladder
-LADDER_START = 3  # number of kana the adaptive ladder starts with
+MIN_LEVEL = 1  # lowest selectable level; each level is an adaptive starting point
+MAX_LEVEL = 7  # highest starting point: all base kana plus contracted sounds
+START_LEVEL = 1  # starting point at launch
 LADDER_STREAK_ADD = 10  # first-try streak that adds more kana
 LADDER_STEP = 2  # number of kana added per ladder step
 LADDER_STREAK_DROP = 3  # miss streak that removes kana
@@ -320,9 +319,7 @@ LADDER_ORDER = sorted(TABLE_ORDER, key=lambda key: LEVEL[key])
 TABLE_W = LBLW + 5 * CELLW
 
 
-def visible_kana(difficulty, active=None):
-    if active is None:
-        return lambda key: LEVEL[key] <= difficulty
+def visible_kana(active):
     active = set(active)
     return lambda key: key in active
 
@@ -335,9 +332,9 @@ def digraph_rows(visible):
     ]
 
 
-def table_height(difficulty, active=None):
+def table_height(active=None):
     height = len(KANA_ROWS) + 2
-    rows = digraph_rows(visible_kana(difficulty, active))
+    rows = digraph_rows(visible_kana(active))
     if rows:
         height += len(rows) + 3
     return height
@@ -410,11 +407,11 @@ def pool_size(difficulty):
     return sum(1 for entry in POOLS[0] if entry[3] <= difficulty)
 
 
-def pick(script, difficulty, avoid=None, active=None):
-    visible = visible_kana(difficulty, active)
+def pick(script, avoid=None, active=None):
+    visible = visible_kana(active)
     candidates = [entry for entry in POOLS[script] if visible(entry[4])]
     if not candidates:
-        raise ValueError("no glyphs at difficulty %d" % difficulty)
+        raise ValueError("empty active kana set")
     if len(candidates) == 1:
         char, romaji, accepted, _, hiragana = candidates[0]
         return char, romaji, accepted, hiragana
@@ -456,8 +453,8 @@ def draw_section(scr, top, W, script, rows, vowels, title, visible):
             x += CELLW
 
 
-def draw_table(scr, top, W, script, difficulty, active=None):
-    visible = visible_kana(difficulty, active)
+def draw_table(scr, top, W, script, active):
+    visible = visible_kana(active)
     title = "Hiragana to romaji" if script == 0 else "Katakana to romaji"
     draw_section(scr, top, W, script, KANA_ROWS, "aiueo", title, visible)
     rows = digraph_rows(visible)
@@ -478,7 +475,7 @@ def draw_core(
     correct,
     total,
     difficulty,
-    active=None,
+    active,
     streak=0,
 ):
     char_row = H - 6
@@ -497,14 +494,12 @@ def draw_core(
     put(scr, H - 1, 1, HELP)
     stats = "%d/%d" % (correct, total)
     put(scr, 0, max(1, W - wlen(stats) - 1), stats)
-    if active is None:
-        diff = "difficulty %d/%d (%d kana)" % (
-            difficulty,
-            MAX_LEVEL,
-            pool_size(difficulty),
-        )
-    else:
-        diff = "adaptive: %d kana (streak %+d)" % (len(active), streak)
+    diff = "level %d/%d | %d kana (streak %+d)" % (
+        difficulty,
+        MAX_LEVEL,
+        len(active),
+        streak,
+    )
     put(scr, 0, 1, diff)
 
 
@@ -515,7 +510,7 @@ class Quiz:
         self.script = 0
         self.show_table = True
         self.difficulty = START_LEVEL
-        self.active = LADDER_ORDER[:LADDER_START] if START_LEVEL == 0 else None
+        self.active = LADDER_ORDER[:pool_size(START_LEVEL)]
         self.streak = 0
         self.failed_key = None
         self.user_input = ""
@@ -525,13 +520,10 @@ class Quiz:
         self.total = 0
         self.reset_card()
 
-    def adaptive(self):
-        return self.active is not None
-
     def reset_card(self, avoid=None):
         """Show a fresh card, clearing input, message, and miss count."""
         self.char, self.romaji, self.accepted, self.key = pick(
-            self.script, self.difficulty, avoid, self.active
+            self.script, avoid, self.active
         )
         self.user_input = ""
         self.message = ""
@@ -545,21 +537,17 @@ class Quiz:
         self.reset_card()
 
     def set_difficulty(self, difficulty):
-        if difficulty == 0 and not self.adaptive():
-            self.difficulty = 0
-            self.active = LADDER_ORDER[:LADDER_START]
-            self.streak = 0
-            self.failed_key = None
-            self.reset_card()
-        elif difficulty < MIN_LEVEL:
+        if difficulty < MIN_LEVEL:
             self.message = "Already at the easiest difficulty."
-        elif difficulty > MAX_LEVEL:
+            return
+        if difficulty > MAX_LEVEL:
             self.message = "Already at the hardest difficulty."
-        else:
-            self.difficulty = difficulty
-            self.active = None
-            self.streak = 0
-            self.reset_card()
+            return
+        self.difficulty = difficulty
+        self.active = LADDER_ORDER[:pool_size(difficulty)]
+        self.streak = 0
+        self.failed_key = None
+        self.reset_card()
 
     def ladder_step(self, first_try):
         """Fold one answered card into the ladder; announce add or removal."""
@@ -606,7 +594,7 @@ class Quiz:
         self.total += 1
         if self.user_input.strip().lower() in self.accepted:
             self.correct += 1
-            announce = self.ladder_step(first_try) if self.adaptive() else None
+            announce = self.ladder_step(first_try)
             self.reset_card(avoid=self.char)
             self.message = announce or ""
         else:
@@ -616,10 +604,9 @@ class Quiz:
                 if self.fails == 1
                 else self.romaji
             )
-            if self.adaptive():
-                announce = self.ladder_step(False)
-                if announce:
-                    self.message = announce
+            announce = self.ladder_step(False)
+            if announce:
+                self.message = announce
 
     def backspace(self):
         self.user_input = self.user_input[:-1]
@@ -660,9 +647,9 @@ def draw_screen(scr, quiz):
         put(scr, H // 2 + 1, 1, "Resize, or press ctrl+c to quit.")
         return False
     if quiz.show_table:
-        height = table_height(quiz.difficulty, quiz.active)
+        height = table_height(quiz.active)
         if W >= TABLE_W and H >= height + 8:
-            draw_table(scr, 1, W, quiz.script, quiz.difficulty, quiz.active)
+            draw_table(scr, 1, W, quiz.script, quiz.active)
         else:
             note = "Table doesn't fit. Enlarge the terminal to %dx%d." % (
                 TABLE_W,
